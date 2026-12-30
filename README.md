@@ -95,6 +95,27 @@ docker exec crowdsec cscli bouncers add grump
 
 ---
 
+## UDP
+
+GRUMP finds the backend of a port by connecting to it over TCP, for UDP traffic as well. A server that only listens on UDP is not found.
+
+The backend sees every client on a source port of its own, which is how replies find their way back. A client that sends nothing for two minutes loses it.
+
+The sender of a UDP packet can be forged, so `max_scans_per_ip` does not apply to UDP. Every port has these limits instead:
+
+- One backend lookup at a time, and none while the backend answers. At most 8 lookups on all ports can scan the whole target range at once.
+- 400 new clients a second, and as many again that were refused before and try again.
+- 8192 clients at a time. When there are more, those that have been silent the longest have to go first. A client that sends 8 packets a second or more is safe.
+
+Hosts with several addresses need some care, or replies get lost:
+
+- Set `listen_address` to the address of the GRUMP host that player traffic arrives on. With `0.0.0.0`, replies may leave from another one.
+- If a game node has several addresses in the target range, add all except the one its servers answer from to `disallowed_hosts`.
+
+Your router should drop packets from the internet that claim to come from your own networks. GRUMP cannot tell them from real ones.
+
+---
+
 ## Logging & Monitoring
 
 GRUMP logs all activity as structured JSON to stdout (journal):
@@ -110,6 +131,8 @@ Example log entries (CrowdSec-compatible):
 {"event_type":"connection","proto":"TCP","result":"RATE_LIMIT","src_ip":"8.8.8.8","src_port":0,"dst_ip":"-","dst_port":25565,"timestamp":"2025-04-23T17:52:10Z"}
 ```
 
+A UDP client is logged once, when GRUMP starts to relay it, and then only when a packet is dropped. There are at most 100 lines a second of either kind. `RATE_LIMIT` means that one of the [limits for UDP](#udp) was reached. `LOOP` marks packets from hosts in the target range, except those in `disallowed_hosts`. They are dropped because with a forged sender, they could make two servers answer each other without end. Game nodes can therefore not be UDP clients of GRUMP themselves.
+
 ---
 
 ## CrowdSec Integration
@@ -120,9 +143,9 @@ Ready-made CrowdSec configs live in [`crowdsec/`](crowdsec/):
 
 - `acquis.yaml` — acquisition config for journald or Docker log sources
 - `parsers/s01-parse/grump-logs.yaml` — parses GRUMP's JSON logs into CrowdSec events
-- `scenarios/grump-portscan.yaml` — bans IPs that trip GRUMP's rate limiter or repeatedly probe ports
+- `scenarios/grump-portscan.yaml` — bans IPs that try several ports with nothing behind them. Only counts TCP, as anyone can forge the sender of a UDP packet
 
-Copy them into the matching directories under `/etc/crowdsec/` and reload CrowdSec.
+Copy them into the matching directories under `/etc/crowdsec/` and reload CrowdSec. They are not part of GRUMP's Docker image, so a new image does not update them. With the `docker-compose.yml` of this repository, they are mounted into the container, and CrowdSec only sees new versions after `docker compose restart crowdsec`.
 
 ### Built-in bouncer
 

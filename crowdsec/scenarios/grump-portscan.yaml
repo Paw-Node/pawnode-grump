@@ -1,10 +1,17 @@
-# CrowdSec scenario: ban IPs that trigger GRUMP's scan rate limiter
-# or repeatedly probe ports. Place in /etc/crowdsec/scenarios/grump-portscan.yaml
+# CrowdSec scenario: ban IPs that probe several GRUMP ports with nothing behind
+# them. Place in /etc/crowdsec/scenarios/grump-portscan.yaml
+#
+# TCP only, because the sender of a UDP packet can be forged: counting UDP would
+# let anyone get somebody else banned. Repeats on one port count once, so a
+# player retrying a server that is down is not taken for a scanner. RATE_LIMIT
+# does not count, because a player with many servers in their list gets it too.
+# Only works if max_scans_per_ip is higher than the capacity below.
 type: leaky
 name: grump/portscan
 description: "Detect port scanning against GRUMP"
-filter: "evt.Meta.log_type == 'grump' && evt.Meta.grump_result in ['RATE_LIMIT', 'NO_TARGET']"
+filter: "evt.Meta.log_type == 'grump' && evt.Meta.proto == 'TCP' && evt.Meta.grump_result == 'NO_TARGET'"
 groupby: evt.Meta.source_ip
+distinct: evt.Meta.destination_port
 capacity: 3
 leakspeed: 20s
 blackhole: 5m

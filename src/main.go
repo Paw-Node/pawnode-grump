@@ -53,9 +53,15 @@ func main() {
 	ports := flattenPortRanges()
 	logJSON("info", "Listening", map[string]interface{}{"proto": "TCP", "address": config.ListenAddr, "ports": formatPortList(ports)})
 	logJSON("info", "Listening", map[string]interface{}{"proto": "UDP", "address": config.ListenAddr, "ports": formatPortList(ports)})
-	for _, port := range ports {
-		go handleTCP(port)
-		go handleUDP(port)
+	// Open all ports before the first lookup. Its connections get random local
+	// ports, which may be some that are still needed.
+	listeners := make([]net.Listener, len(ports))
+	for i, port := range ports {
+		listeners[i] = listenTCP(port)
+	}
+	startUDP(ports)
+	for i, port := range ports {
+		go handleTCP(listeners[i], port)
 	}
 
 	sigs := make(chan os.Signal, 1)
