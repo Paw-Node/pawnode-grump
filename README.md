@@ -120,9 +120,9 @@ Ready-made CrowdSec configs live in [`crowdsec/`](crowdsec/):
 
 - `acquis.yaml` — acquisition config for journald or Docker log sources
 - `parsers/s01-parse/grump-logs.yaml` — parses GRUMP's JSON logs into CrowdSec events
-- `scenarios/grump-portscan.yaml` — bans IPs that trip GRUMP's rate limiter or repeatedly probe ports
+- `scenarios/grump-portscan.yaml` — bans IPs that try several ports with nothing behind them. Only counts TCP, as anyone can forge the sender of a UDP packet
 
-Copy them into the matching directories under `/etc/crowdsec/` and reload CrowdSec.
+Copy them into the matching directories under `/etc/crowdsec/` and reload CrowdSec. They are not part of GRUMP's Docker image, so a new image does not update them. With the `docker-compose.yml` of this repository, they are mounted into the container, and CrowdSec only sees new versions after `docker compose restart crowdsec`.
 
 ### Built-in bouncer
 
