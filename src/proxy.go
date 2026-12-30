@@ -16,12 +16,15 @@ import (
 // shorten it.
 var tcpCloseTimeout = time.Minute
 
-func handleTCP(port int) {
+func listenTCP(port int) net.Listener {
 	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", config.ListenAddr, port))
 	if err != nil {
 		logFatal("TCP listen error", map[string]interface{}{"port": port, "error": err.Error()})
 	}
+	return ln
+}
 
+func handleTCP(ln net.Listener, port int) {
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
@@ -72,41 +75,6 @@ func handleTCP(port int) {
 
 			relayTCP(c.(*net.TCPConn), dstConn.(*net.TCPConn))
 		}(conn)
-	}
-}
-
-func handleUDP(port int) {
-	addr := net.UDPAddr{Port: port, IP: net.ParseIP(config.ListenAddr)}
-	sock, err := net.ListenUDP("udp", &addr)
-	if err != nil {
-		logFatal("UDP listen error", map[string]interface{}{"port": port, "error": err.Error()})
-	}
-	defer sock.Close()
-
-	buf := make([]byte, 4096)
-	for {
-		n, clientAddr, err := sock.ReadFromUDP(buf)
-		if err != nil {
-			continue
-		}
-
-		if isBanned(clientAddr.IP.String()) {
-			logEvent("UDP", "BANNED", clientAddr.IP.String(), clientAddr.Port, "-", port, nil)
-			continue
-		}
-
-		targetIP, _, reason := resolveTargetIPWithCacheFlag(port, clientAddr.IP.String())
-		if targetIP == "" {
-			logEvent("UDP", reason, clientAddr.IP.String(), clientAddr.Port, "-", port, nil)
-			continue
-		}
-
-		_, err = sock.WriteToUDP(buf[:n], &net.UDPAddr{IP: net.ParseIP(targetIP), Port: port})
-		result := "RELAY"
-		if err != nil {
-			result = "ERROR"
-		}
-		logEvent("UDP", result, clientAddr.IP.String(), clientAddr.Port, targetIP, port, nil)
 	}
 }
 
