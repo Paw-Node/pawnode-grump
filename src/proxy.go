@@ -1,12 +1,20 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strconv"
 	"time"
 )
+
+// tcpCloseTimeout is how often a connection is checked once one side has finished
+// with it. If the other side has not sent anything since the last time, it ends.
+// NAT routers give up on such connections about as fast. A var so tests can
+// shorten it.
+var tcpCloseTimeout = time.Minute
 
 func handleTCP(port int) {
 	ln, err := net.Listen("tcp", fmt.Sprintf("%s:%d", config.ListenAddr, port))
@@ -62,8 +70,7 @@ func handleTCP(port int) {
 				"cache_status": cacheStatus,
 			})
 
-			go io.Copy(dstConn, c)
-			io.Copy(c, dstConn)
+			relayTCP(c.(*net.TCPConn), dstConn.(*net.TCPConn))
 		}(conn)
 	}
 }
@@ -101,4 +108,32 @@ func handleUDP(port int) {
 		}
 		logEvent("UDP", result, clientAddr.IP.String(), clientAddr.Port, targetIP, port, nil)
 	}
+}
+
+// relayTCP copies data both ways until both sides are done. When one side
+// finishes, the other is told and may go on, but only while it keeps sending.
+// Without that limit, a backend that does not react to its player leaving would
+// keep the connection open for good.
+func relayTCP(client, backend *net.TCPConn) {
+	pipe := func(dst, src *net.TCPConn) {
+		n, err := io.Copy(dst, src)
+		for n > 0 && errors.Is(err, os.ErrDeadlineExceeded) {
+			src.SetReadDeadline(time.Now().Add(tcpCloseTimeout))
+			n, err = io.Copy(dst, src)
+		}
+		dst.CloseWrite()
+		dst.SetReadDeadline(time.Now().Add(tcpCloseTimeout))
+		if err != nil {
+			// One of them is gone. The other may not even read what is left for it.
+			src.SetWriteDeadline(time.Now().Add(tcpCloseTimeout))
+		}
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pipe(backend, client)
+	}()
+	pipe(client, backend)
+	<-done
 }
